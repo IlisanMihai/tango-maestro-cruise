@@ -97,10 +97,10 @@ test("the old /event address redirects to /events on Netlify", async () => {
   expect(lines.indexOf("/event /events 301")).toBeLessThan(lines.indexOf("/* /index.html 200"));
 });
 
-test("'See the events' opens the events page", async ({ page }) => {
+test("'See all events' opens the events page", async ({ page }) => {
   await mockEvents(page);
   await page.goto("/");
-  await page.getByRole("link", { name: "Vezi evenimentele" }).click();
+  await page.getByRole("link", { name: "Vezi toate evenimentele" }).click();
   await expect(page).toHaveURL(/\/events$/);
   await expect(page.getByRole("heading", { level: 1, name: "Evenimente" })).toBeVisible();
 });
@@ -126,7 +126,7 @@ test.describe("on a real phone with an English browser", () => {
     await expect(page).toHaveURL(/\/en$/);
     // the whole page is in English, not only the parts rendered after the switch
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Argentine tango");
-    await expect(page.getByRole("link", { name: "See the events" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "See all events" })).toBeVisible();
 
     await page.getByRole("link", { name: "HU", exact: true }).tap();
     await expect(page).toHaveURL(/\/hu$/);
@@ -145,7 +145,7 @@ test.describe("on a real phone with an English browser", () => {
 test("changing the language does not add a step to the browser history", async ({ page }) => {
   await mockEvents(page);
   await page.goto("/");
-  await page.getByRole("link", { name: "Vezi evenimentele" }).click();
+  await page.getByRole("link", { name: "Vezi toate evenimentele" }).click();
   await expect(page).toHaveURL(/\/events$/);
 
   // switch languages a few times on the events page

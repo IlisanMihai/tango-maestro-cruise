@@ -8,6 +8,23 @@ export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl!, supabaseAnonKey!)
   : null;
 
+/**
+ * Client for the public site: always reads as an anonymous visitor, never with
+ * the admin login stored in this browser. An expired admin session would
+ * otherwise make every public read fail (401) and hide the events.
+ */
+export const publicSupabase = isSupabaseConfigured
+  ? createClient(supabaseUrl!, supabaseAnonKey!, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        // its own key, so it never touches the admin's stored session
+        storageKey: "sb-public-reads",
+      },
+    })
+  : null;
+
 export type Locale = "ro" | "en" | "hu" | "es" | "sk";
 /** 'ro' is always present; other languages are optional. */
 export type I18nText = { ro: string } & Partial<Record<Exclude<Locale, "ro">, string>>;

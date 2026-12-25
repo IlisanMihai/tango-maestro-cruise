@@ -41,9 +41,10 @@ export const PAST_PAGE_SIZE = 12;
 
 async function client() {
   // Loaded on demand: keeps the Supabase client out of the main bundle.
-  const { supabase } = await import("@/lib/supabase");
-  if (!supabase) throw new Error("Supabase is not configured");
-  return supabase;
+  // Public reads never carry the admin login (see publicSupabase).
+  const { publicSupabase } = await import("@/lib/supabase");
+  if (!publicSupabase) throw new Error("Supabase is not configured");
+  return publicSupabase;
 }
 
 /** Published events that have not ended yet, soonest first (RLS already hides drafts from visitors). */
