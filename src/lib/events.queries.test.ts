@@ -13,7 +13,7 @@ for (const method of ["select", "eq", "in", "gte", "lt", "order", "limit", "rang
 builder.maybeSingle = () => Promise.resolve({ data: rows[0] ?? null, error: null });
 builder.then = (resolve: (v: unknown) => unknown) => resolve({ data: rows, error: null });
 
-vi.mock("@/lib/supabase", () => ({ supabase: { from: () => builder } }));
+vi.mock("@/lib/supabase", () => ({ publicSupabase: { from: () => builder } }));
 
 const { fetchActiveEvents, fetchPastEvents, fetchEventBySlug, PAST_PAGE_SIZE } = await import("./events");
 

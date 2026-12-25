@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isSupabaseConfigured, supabase, type EventRow } from "@/lib/supabase";
+import { isSupabaseConfigured, publicSupabase as supabase, type EventRow } from "@/lib/supabase";
 
 /** Dev-only page (/dev/supabase): lists the events the anon key can read. Not routed in production builds. */
 const DevSupabaseCheck = () => {
