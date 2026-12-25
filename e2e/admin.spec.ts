@@ -148,6 +148,7 @@ test("adding an event: validation, auto address, photo, preview and save", async
     content: null,
     location: "Feeling Dance Studio, Oradea",
     external_url: null,
+    registration_url: null,
   });
   expect("created_by" in saved).toBe(false); // set by the database
   expect(String(saved.image_path)).toMatch(new RegExp(`^${EDITOR_ID}/milonga-de-iarna-in-oradea-\\d+\\.(webp|jpg)$`));

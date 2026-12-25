@@ -61,6 +61,7 @@
   "event.when": "Kedy",
   "event.where": "Kde",
   "event.ended": "Toto podujatie sa už skončilo.",
+  "event.register": "Registrácia",
   "event.moreInfo": "Viac informácií",
   "event.addToCalendar": "Pridať do Kalendára Google",
   "event.notFound": "Podujatie sa nenašlo.",

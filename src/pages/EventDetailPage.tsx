@@ -174,12 +174,27 @@ const EventDetailPage = () => {
                 )}
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                  {event.registration_url && !hasEnded(event) && (
+                    <a
+                      href={event.registration_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 bg-primary px-8 py-3.5 font-body text-base md:text-sm font-medium text-primary-foreground rounded-sm hover:brightness-125 transition-all"
+                    >
+                      {t("event.register")}
+                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    </a>
+                  )}
                   {event.external_url && (
                     <a
                       href={event.external_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 bg-primary px-8 py-3.5 font-body text-base md:text-sm font-medium text-primary-foreground rounded-sm hover:brightness-125 transition-all"
+                      className={
+                        event.registration_url && !hasEnded(event)
+                          ? "inline-flex items-center justify-center gap-2 border border-gold/40 px-8 py-3.5 font-body text-base md:text-sm font-medium text-parchment rounded-sm hover:border-gold/70 transition-all"
+                          : "inline-flex items-center justify-center gap-2 bg-primary px-8 py-3.5 font-body text-base md:text-sm font-medium text-primary-foreground rounded-sm hover:brightness-125 transition-all"
+                      }
                     >
                       {t("event.moreInfo")}
                       <ExternalLink className="h-4 w-4" aria-hidden="true" />

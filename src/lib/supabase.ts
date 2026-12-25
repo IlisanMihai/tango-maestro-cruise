@@ -54,6 +54,8 @@ export type EventRow = {
   longitude: number | null;
   image_path: string | null;
   external_url: string | null;
+  /** Optional sign-up link (Google Form, another site...); the event page shows a button only when set. */
+  registration_url: string | null;
   status: "draft" | "published";
   created_by: string | null;
   created_at: string;

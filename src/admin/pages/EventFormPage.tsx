@@ -86,6 +86,7 @@ function snapshot(v: Partial<EventFormValues>): string {
     v.status || "draft",
     (v.location ?? "").trim(),
     (v.external_url ?? "").trim(),
+    (v.registration_url ?? "").trim(),
     v.image_path ?? null,
     v.latitude ?? null,
     v.longitude ?? null,
@@ -550,6 +551,22 @@ const EventFormPage = () => {
               className={inputClass}
               aria-invalid={Boolean(errors.external_url)}
               {...register("external_url")}
+            />
+          </Field>
+          <Field
+            label={t("form.registrationUrl")}
+            htmlFor="registration_url"
+            hint={t("form.registrationUrlHint")}
+            error={errors.registration_url}
+          >
+            <input
+              id="registration_url"
+              type="url"
+              inputMode="url"
+              placeholder="https://"
+              className={inputClass}
+              aria-invalid={Boolean(errors.registration_url)}
+              {...register("registration_url")}
             />
           </Field>
         </div>

@@ -61,6 +61,7 @@
   "event.when": "Când",
   "event.where": "Unde",
   "event.ended": "Acest eveniment s-a încheiat.",
+  "event.register": "Înregistrare",
   "event.moreInfo": "Mai multe informații",
   "event.addToCalendar": "Adaugă în Google Calendar",
   "event.notFound": "Evenimentul nu a fost găsit.",

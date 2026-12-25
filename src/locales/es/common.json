@@ -61,6 +61,7 @@
   "event.when": "Cuándo",
   "event.where": "Dónde",
   "event.ended": "Este evento ya terminó.",
+  "event.register": "Inscripción",
   "event.moreInfo": "Más información",
   "event.addToCalendar": "Añadir a Google Calendar",
   "event.notFound": "Evento no encontrado.",
