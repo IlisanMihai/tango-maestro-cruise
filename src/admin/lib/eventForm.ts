@@ -33,6 +33,10 @@ export const eventFormSchema = z
       .string()
       .trim()
       .refine((v) => v === "" || /^https?:\/\/\S+$/i.test(v), "errors.urlFormat"),
+    registration_url: z
+      .string()
+      .trim()
+      .refine((v) => v === "" || /^https?:\/\/\S+$/i.test(v), "errors.urlFormat"),
     image_path: z.string().nullable(),
     latitude: z.number().min(-90).max(90).nullable(),
     longitude: z.number().min(-180).max(180).nullable(),
@@ -56,6 +60,7 @@ export function emptyEventForm(): EventFormValues {
     status: "draft",
     location: "",
     external_url: "",
+    registration_url: "",
     image_path: null,
     latitude: null,
     longitude: null,
@@ -84,6 +89,7 @@ export function formFromEvent(event: EventRow): EventFormValues {
     status: event.status,
     location: event.location ?? "",
     external_url: event.external_url ?? "",
+    registration_url: event.registration_url ?? "",
     image_path: event.image_path,
     latitude: event.latitude ?? null,
     longitude: event.longitude ?? null,
@@ -104,6 +110,7 @@ export type EventPayload = Pick<
   | "latitude"
   | "longitude"
   | "external_url"
+  | "registration_url"
   | "image_path"
   | "title"
   | "summary"
@@ -119,6 +126,7 @@ export function eventFromForm(values: EventFormValues): EventPayload {
     status: values.status,
     location: values.location.trim() || null,
     external_url: values.external_url.trim() || null,
+    registration_url: values.registration_url.trim() || null,
     image_path: values.image_path,
     // A point is stored only as a pair.
     latitude: values.latitude !== null && values.longitude !== null ? values.latitude : null,

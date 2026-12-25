@@ -61,6 +61,7 @@
   "event.when": "Mikor",
   "event.where": "Hol",
   "event.ended": "Ez az esemény véget ért.",
+  "event.register": "Regisztráció",
   "event.moreInfo": "További információ",
   "event.addToCalendar": "Hozzáadás a Google Naptárhoz",
   "event.notFound": "Az esemény nem található.",
