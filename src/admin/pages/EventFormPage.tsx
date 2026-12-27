@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Controller, useForm, type FieldError } from "react-hook-form";
+import { Controller, useFieldArray, useForm, type FieldError } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Camera, Eye, ImageOff, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Camera, Eye, ImageOff, Loader2, Plus, Trash2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EventCard from "@/components/EventCard";
 import { eventImageUrl } from "@/lib/events";
+import { canTakeRegistrations } from "@/lib/registration";
 import type { EventRow, Locale } from "@/lib/supabase";
 import { LANGUAGES } from "@/i18n/languages";
 import defaultEventImage from "@/assets/hero-mobile.webp";
@@ -18,6 +19,7 @@ import {
   InviteError,
   SlugTakenError,
   fetchEventById,
+  fetchRegistrationSettings,
   fetchLinkImage,
   fetchLinkPreview,
   saveEvent,
@@ -25,6 +27,7 @@ import {
   type LinkPreview,
 } from "../lib/api";
 import {
+  REGISTRATION_MODES,
   emptyEventForm,
   eventFormSchema,
   eventFromForm,
@@ -38,6 +41,7 @@ import { resizeImage } from "../lib/resizeImage";
 import DateTimePicker from "../components/DateTimePicker";
 import LocationPicker from "../components/LocationPicker";
 import LinkPrefill from "../components/LinkPrefill";
+import { registrationSettingsQueryKey } from "../lib/registrationSettings";
 import { slugify } from "../lib/slug";
 import { shortSummary } from "../lib/text";
 
@@ -86,7 +90,9 @@ function snapshot(v: Partial<EventFormValues>): string {
     v.status || "draft",
     (v.location ?? "").trim(),
     (v.external_url ?? "").trim(),
+    v.registration_mode || "none",
     (v.registration_url ?? "").trim(),
+    (v.packages ?? []).map((pkg) => [(pkg?.name ?? "").trim(), (pkg?.price ?? "").trim()]),
     v.image_path ?? null,
     v.latitude ?? null,
     v.longitude ?? null,
@@ -175,6 +181,7 @@ const EventFormPage = () => {
   });
   const { register, handleSubmit, formState, watch, setValue, setError, reset } = form;
   const errors = formState.errors;
+  const packages = useFieldArray({ control: form.control, name: "packages" });
 
   // Fill the form once per event; later data must not overwrite unsaved edits.
   // An unsaved draft kept in this browser (see below) wins over the stored event.
@@ -230,6 +237,17 @@ const EventFormPage = () => {
   }, [titleRo, setValue, form]);
 
   const values = watch();
+
+  // The site form uses the registration settings of whoever created the event.
+  const creatorId = isNew ? session?.user.id : existing.data?.created_by ?? undefined;
+  const ownEvent = creatorId === session?.user.id;
+  const creatorSettings = useQuery({
+    queryKey: registrationSettingsQueryKey(creatorId ?? "none"),
+    queryFn: () => fetchRegistrationSettings(creatorId!),
+    enabled: Boolean(creatorId),
+    refetchOnWindowFocus: true,
+  });
+  const settingsMissing = creatorSettings.isSuccess && !canTakeRegistrations(creatorSettings.data);
   const canEdit =
     isNew || !existing.data || profile?.role === "admin" || existing.data.created_by === profile?.id;
 
@@ -309,6 +327,13 @@ const EventFormPage = () => {
 
   const onSubmit = handleSubmit(
     async (formValues) => {
+      if (formValues.registration_mode === "form" && formValues.status === "published" && settingsMissing) {
+        setError("registration_mode", {
+          message: ownEvent ? "errors.registrationSettingsMissing" : "errors.registrationSettingsMissingOther",
+        });
+        toast.error(t("form.toast.invalid"));
+        return;
+      }
       try {
         await saveEvent(eventFromForm(formValues), id);
         clearDraft(draftKey);
@@ -553,6 +578,50 @@ const EventFormPage = () => {
               {...register("external_url")}
             />
           </Field>
+        </div>
+      </Section>
+
+      <Section title={t("form.registration")}>
+        <div
+          role="radiogroup"
+          aria-label={t("form.registration")}
+          className="flex flex-wrap gap-1 rounded-sm border border-gold/20 p-1 sm:inline-flex"
+        >
+          {REGISTRATION_MODES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={values.registration_mode === mode}
+              onClick={() => setValue("registration_mode", mode, { shouldDirty: true, shouldValidate: formState.isSubmitted })}
+              className={`flex-1 rounded-sm px-4 py-2 font-body text-sm transition-colors sm:flex-none ${
+                values.registration_mode === mode
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t(`form.registrationMode.${mode}`)}
+            </button>
+          ))}
+        </div>
+        <p className="font-body text-xs text-muted-foreground">{t(`form.registrationModeHint.${values.registration_mode}`)}</p>
+        {values.registration_mode === "form" && (settingsMissing || errors.registration_mode) && (
+          <div role="alert" className="space-y-2 rounded-sm border border-destructive/50 bg-destructive/10 px-4 py-3 font-body text-sm">
+            <p className="text-foreground">
+              {t(
+                ((errors.registration_mode?.message as string | undefined) ??
+                  (ownEvent ? "errors.registrationSettingsMissing" : "errors.registrationSettingsMissingOther")) as "errors.typeRequired",
+              )}
+            </p>
+            {ownEvent && (
+              <Link to="/admin/account#registration-settings" className="text-gold underline">
+                {t("form.registrationSettingsLink")}
+              </Link>
+            )}
+          </div>
+        )}
+
+        {values.registration_mode === "link" && (
           <Field
             label={t("form.registrationUrl")}
             htmlFor="registration_url"
@@ -569,7 +638,91 @@ const EventFormPage = () => {
               {...register("registration_url")}
             />
           </Field>
-        </div>
+        )}
+
+        {values.registration_mode === "form" && (
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <p id="packages-label" className="font-body text-sm text-foreground/80">
+                {t("form.packages")}
+              </p>
+              <p className="font-body text-xs text-muted-foreground">{t("form.packagesHint")}</p>
+              {packages.fields.map((field, index) => (
+                <div key={field.id} className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
+                  <div className="min-w-0 flex-[2_1_12rem]">
+                    <input
+                      aria-label={t("form.packageName", { number: index + 1 })}
+                      placeholder={t("form.packageNamePlaceholder")}
+                      className={inputClass}
+                      aria-invalid={Boolean(errors.packages?.[index]?.name)}
+                      {...register(`packages.${index}.name`)}
+                    />
+                    {errors.packages?.[index]?.name?.message && (
+                      <p role="alert" className="mt-1 font-body text-sm text-destructive">
+                        {t(errors.packages[index]!.name!.message as "errors.typeRequired")}
+                      </p>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-[1_1_7rem]">
+                    <input
+                      aria-label={t("form.packagePrice", { number: index + 1 })}
+                      placeholder={t("form.packagePricePlaceholder")}
+                      className={inputClass}
+                      aria-invalid={Boolean(errors.packages?.[index]?.price)}
+                      {...register(`packages.${index}.price`)}
+                    />
+                    {errors.packages?.[index]?.price?.message && (
+                      <p role="alert" className="mt-1 font-body text-sm text-destructive">
+                        {t(errors.packages[index]!.price!.message as "errors.typeRequired")}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => packages.move(index, index - 1)}
+                      disabled={index === 0}
+                      aria-label={t("form.packageUp")}
+                      className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                    >
+                      <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => packages.move(index, index + 1)}
+                      disabled={index === packages.fields.length - 1}
+                      aria-label={t("form.packageDown")}
+                      className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                    >
+                      <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => packages.remove(index)}
+                      aria-label={t("form.packageRemove")}
+                      className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {errors.packages?.message && (
+                <p role="alert" className="font-body text-sm text-destructive">
+                  {t(errors.packages.message as "errors.typeRequired")}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => packages.append({ name: "", price: "" })}
+                className="inline-flex items-center gap-2 rounded-sm border border-gold/40 px-4 py-2.5 font-body text-sm text-parchment hover:border-gold/70"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {t("form.packageAdd")}
+              </button>
+            </div>
+          </div>
+        )}
       </Section>
 
       <Section title={t("form.location")}>

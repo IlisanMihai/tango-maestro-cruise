@@ -6,6 +6,7 @@ import { slugify, SLUG_PATTERN } from "./slug";
 import { emptyEventForm, eventFormSchema, eventFromForm, formFromEvent, type EventFormValues } from "./eventForm";
 import { EVENT_TYPE_OPTIONS } from "./labels";
 import { shortSummary } from "./text";
+import { registrationSettingsErrors } from "./registrationSettings";
 import type { EventRow } from "@/lib/supabase";
 
 describe("Romanian time in the form", () => {
@@ -83,6 +84,65 @@ describe("event form validation", () => {
   it("rejects bad slugs and links", () => {
     expect(errorsOf({ ...valid(), slug: "Milonga Toamnă" })[0]).toMatch(/litere mici/);
     expect(errorsOf({ ...valid(), external_url: "facebook.com/x" })).toContain("Linkul trebuie să înceapă cu https://");
+  });
+});
+
+describe("registration settings", () => {
+  it("stores nothing when there is no registration", () => {
+    const payload = eventFromForm({ ...valid(), registration_url: "https://forms.gle/x" });
+    expect(payload).toMatchObject({ registration_url: null, registration_form: null });
+  });
+
+  it("stores only the link in link mode", () => {
+    const payload = eventFromForm({ ...valid(), registration_mode: "link", registration_url: " https://forms.gle/x " });
+    expect(payload).toMatchObject({ registration_url: "https://forms.gle/x", registration_form: null });
+    expect(errorsOf({ ...valid(), registration_mode: "link" })).toContain(
+      "Adaugă linkul de înregistrare sau alege „Fără înregistrare”.",
+    );
+  });
+
+  it("checks the site form packages", () => {
+    const messages = errorsOf({ ...valid(), registration_mode: "form", packages: [{ name: "", price: "300 lei" }] });
+    expect(messages).toContain("Scrie numele pachetului.");
+    expect(errorsOf({ ...valid(), registration_mode: "form" })).toContain("Adaugă cel puțin un pachet.");
+  });
+
+  it("stores only the packages of the site form and reads them back", () => {
+    const values: EventFormValues = {
+      ...valid(),
+      registration_mode: "form",
+      registration_url: "https://forms.gle/old",
+      packages: [
+        { name: " Full pass ", price: "300 lei" },
+        { name: "Milonga pass", price: "60 lei" },
+      ],
+    };
+    expect(errorsOf(values)).toEqual([]);
+    const payload = eventFromForm(values);
+    expect(payload.registration_url).toBeNull();
+    expect(payload.registration_form).toEqual({
+      packages: [
+        { name: "Full pass", price: "300 lei" },
+        { name: "Milonga pass", price: "60 lei" },
+      ],
+    });
+    const row = { ...payload, id: "1", created_by: null, created_at: "", updated_at: "" } as EventRow;
+    expect(formFromEvent(row)).toMatchObject({ registration_mode: "form", packages: payload.registration_form!.packages });
+  });
+});
+
+describe("registration settings (Contul meu)", () => {
+  const ok = { sheet_url: "https://script.google.com/macros/s/abc/exec", service: "", template: "", key: "" };
+  it("accepts a Sheet without email, or with a complete EmailJS account", () => {
+    expect(registrationSettingsErrors(ok)).toEqual({});
+    expect(registrationSettingsErrors({ ...ok, service: "service_1", template: "template_1", key: "k" })).toEqual({});
+    expect(registrationSettingsErrors({ ...ok, sheet_url: "" })).toEqual({});
+  });
+  it("rejects a wrong script address and a half-filled EmailJS account", () => {
+    expect(registrationSettingsErrors({ ...ok, sheet_url: "https://docs.google.com/spreadsheets/d/x" })).toEqual({
+      sheet_url: "errors.sheetUrlFormat",
+    });
+    expect(registrationSettingsErrors({ ...ok, service: "service_1" })).toEqual({ emailjs: "errors.emailjsIncomplete" });
   });
 });
 

@@ -17,6 +17,7 @@ import {
   mapsUrl,
 } from "@/lib/events";
 import { isSupabaseConfigured } from "@/lib/supabaseConfig";
+import { hasRegistrationForm } from "@/lib/registration";
 import { setPageMetadata } from "@/lib/utils";
 import { useLocalizedPath } from "@/i18n/useLocalizedPath";
 import { DEFAULT_LANGUAGE, SITE_URL, isLanguage } from "@/i18n/languages";
@@ -65,6 +66,9 @@ const EventDetailPage = () => {
   }, [event, title, summary, content, ownImage, pageUrl]);
 
   if (query.isSuccess && !event) return <NotFound />;
+
+  // "Register": the site's own form wins over an external link; hidden once the event is over.
+  const showRegistration = Boolean(event && !hasEnded(event) && (hasRegistrationForm(event) || event.registration_url));
 
   return (
     <>
@@ -174,9 +178,14 @@ const EventDetailPage = () => {
                 )}
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                  {event.registration_url && !hasEnded(event) && (
+                  {showRegistration && hasRegistrationForm(event) && (
+                    <Link to={localize(`/events/${slug}/register`)} className="inline-flex items-center justify-center gap-2 bg-primary px-8 py-3.5 font-body text-base md:text-sm font-medium text-primary-foreground rounded-sm hover:brightness-125 transition-all">
+                      {t("event.register")}
+                    </Link>
+                  )}
+                  {showRegistration && !hasRegistrationForm(event) && (
                     <a
-                      href={event.registration_url}
+                      href={event.registration_url ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center justify-center gap-2 bg-primary px-8 py-3.5 font-body text-base md:text-sm font-medium text-primary-foreground rounded-sm hover:brightness-125 transition-all"
@@ -191,7 +200,7 @@ const EventDetailPage = () => {
                       target="_blank"
                       rel="noopener noreferrer"
                       className={
-                        event.registration_url && !hasEnded(event)
+                        showRegistration
                           ? "inline-flex items-center justify-center gap-2 border border-gold/40 px-8 py-3.5 font-body text-base md:text-sm font-medium text-parchment rounded-sm hover:border-gold/70 transition-all"
                           : "inline-flex items-center justify-center gap-2 bg-primary px-8 py-3.5 font-body text-base md:text-sm font-medium text-primary-foreground rounded-sm hover:brightness-125 transition-all"
                       }

@@ -10,9 +10,9 @@ export interface EventMetaRow {
   image_path: string | null;
 }
 
-/** "/en/events/milonga-1" -> { lang: "en", slug: "milonga-1" }; null for any other path. */
+/** "/en/events/milonga-1" (or its "/register" page) -> { lang: "en", slug: "milonga-1" }; null for any other path. */
 export function matchEventPath(pathname: string): { lang: Lang; slug: string } | null {
-  const m = pathname.match(/^\/(?:(en|hu|es|sk)\/)?events\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/);
+  const m = pathname.match(/^\/(?:(en|hu|es|sk)\/)?events\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\/register)?\/?$/);
   if (!m) return null;
   return { lang: (m[1] as Lang | undefined) ?? "ro", slug: m[2] };
 }

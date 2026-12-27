@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EVENT_TYPES } from "@/lib/events";
-import type { EventRow, EventType, I18nText, Locale } from "@/lib/supabase";
+import type { EventRow, EventType, I18nText, Locale, RegistrationForm } from "@/lib/supabase";
 import { LANGUAGES } from "@/i18n/languages";
 import { fromBucharestInput, toBucharestInput } from "./datetime";
 import { SLUG_PATTERN } from "./slug";
@@ -14,6 +14,12 @@ const texts = z.object({ ro: z.string(), en: z.string(), hu: z.string(), es: z.s
 /** A translated field may stay empty, but once any language is filled, Romanian is required. */
 const romanianIfAny = (value: TextByLanguage) =>
   value.ro.trim() !== "" || LANGUAGES.every((lng) => value[lng].trim() === "");
+
+/** How visitors register: no button, an outside link, or the site's own form. */
+export const REGISTRATION_MODES = ["none", "link", "form"] as const;
+export type RegistrationMode = (typeof REGISTRATION_MODES)[number];
+
+const registrationPackage = z.object({ name: z.string(), price: z.string() });
 
 /** Messages are keys of the "admin" translations (errors.*), translated where shown. */
 export const eventFormSchema = z
@@ -33,10 +39,12 @@ export const eventFormSchema = z
       .string()
       .trim()
       .refine((v) => v === "" || /^https?:\/\/\S+$/i.test(v), "errors.urlFormat"),
+    registration_mode: z.enum(REGISTRATION_MODES),
     registration_url: z
       .string()
       .trim()
       .refine((v) => v === "" || /^https?:\/\/\S+$/i.test(v), "errors.urlFormat"),
+    packages: z.array(registrationPackage),
     image_path: z.string().nullable(),
     latitude: z.number().min(-90).max(90).nullable(),
     longitude: z.number().min(-180).max(180).nullable(),
@@ -47,6 +55,23 @@ export const eventFormSchema = z
   .refine((v) => !v.start || !v.end || v.end >= v.start, {
     message: "errors.endBeforeStart",
     path: ["end"],
+  })
+  .superRefine((v, ctx) => {
+    if (v.registration_mode === "link" && !v.registration_url.trim()) {
+      ctx.addIssue({ code: "custom", message: "errors.registrationUrlRequired", path: ["registration_url"] });
+    }
+    if (v.registration_mode !== "form") return;
+    if (v.packages.length === 0) {
+      ctx.addIssue({ code: "custom", message: "errors.packagesRequired", path: ["packages"] });
+    }
+    v.packages.forEach((pkg, index) => {
+      if (!pkg.name.trim()) {
+        ctx.addIssue({ code: "custom", message: "errors.packageNameRequired", path: ["packages", index, "name"] });
+      }
+      if (!pkg.price.trim()) {
+        ctx.addIssue({ code: "custom", message: "errors.packagePriceRequired", path: ["packages", index, "price"] });
+      }
+    });
   });
 
 export type EventFormValues = z.infer<typeof eventFormSchema>;
@@ -60,7 +85,9 @@ export function emptyEventForm(): EventFormValues {
     status: "draft",
     location: "",
     external_url: "",
+    registration_mode: "none",
     registration_url: "",
+    packages: [],
     image_path: null,
     latitude: null,
     longitude: null,
@@ -89,7 +116,9 @@ export function formFromEvent(event: EventRow): EventFormValues {
     status: event.status,
     location: event.location ?? "",
     external_url: event.external_url ?? "",
+    registration_mode: event.registration_form ? "form" : event.registration_url ? "link" : "none",
     registration_url: event.registration_url ?? "",
+    packages: (event.registration_form?.packages ?? []).map((pkg) => ({ name: pkg.name, price: pkg.price })),
     image_path: event.image_path,
     latitude: event.latitude ?? null,
     longitude: event.longitude ?? null,
@@ -111,11 +140,17 @@ export type EventPayload = Pick<
   | "longitude"
   | "external_url"
   | "registration_url"
+  | "registration_form"
   | "image_path"
   | "title"
   | "summary"
   | "content"
 >;
+
+function registrationFormFrom(values: EventFormValues): RegistrationForm | null {
+  if (values.registration_mode !== "form") return null;
+  return { packages: values.packages.map((pkg) => ({ name: pkg.name.trim(), price: pkg.price.trim() })) };
+}
 
 export function eventFromForm(values: EventFormValues): EventPayload {
   return {
@@ -126,7 +161,8 @@ export function eventFromForm(values: EventFormValues): EventPayload {
     status: values.status,
     location: values.location.trim() || null,
     external_url: values.external_url.trim() || null,
-    registration_url: values.registration_url.trim() || null,
+    registration_url: values.registration_mode === "link" ? values.registration_url.trim() || null : null,
+    registration_form: registrationFormFrom(values),
     image_path: values.image_path,
     // A point is stored only as a pair.
     latitude: values.latitude !== null && values.longitude !== null ? values.latitude : null,

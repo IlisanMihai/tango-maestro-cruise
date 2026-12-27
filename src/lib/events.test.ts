@@ -52,6 +52,7 @@ describe("googleCalendarUrl / hasEnded", () => {
     image_path: null,
     external_url: null,
     registration_url: null,
+    registration_form: null,
     status: "published" as const,
     created_by: null,
     created_at: "",

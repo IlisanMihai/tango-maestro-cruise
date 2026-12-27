@@ -19,6 +19,7 @@ describe("matchEventPath", () => {
   it("matches event pages in every language", () => {
     expect(matchEventPath("/events/milonga-1")).toEqual({ lang: "ro", slug: "milonga-1" });
     expect(matchEventPath("/hu/events/milonga-1/")).toEqual({ lang: "hu", slug: "milonga-1" });
+    expect(matchEventPath("/en/events/milonga-1/register")).toEqual({ lang: "en", slug: "milonga-1" });
   });
 
   it("ignores everything else", () => {
