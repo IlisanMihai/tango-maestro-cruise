@@ -1,4 +1,4 @@
-import { supabase, type EventRow } from "@/lib/supabase";
+import { supabase, type EventRow, type RegistrationSettings } from "@/lib/supabase";
 import type { EventPayload } from "./eventForm";
 import { extensionFor } from "./resizeImage";
 
@@ -202,4 +202,36 @@ export async function fetchLinkImage(url: string): Promise<Blob> {
   if (error) throw await functionError(error);
   if (!(data instanceof Blob) || data.size === 0) throw new InviteError("no_image");
   return data;
+}
+
+/** Registration settings of one person (own, or anyone's for the admin); null when never saved. */
+export async function fetchRegistrationSettings(userId: string): Promise<RegistrationSettings | null> {
+  const { data, error } = await db()
+    .from("registration_settings")
+    .select("sheet_url, emailjs_service_id, emailjs_template_id, emailjs_public_key")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as RegistrationSettings | null) ?? null;
+}
+
+/** Saves the signed-in person's own registration settings. */
+export async function saveMyRegistrationSettings(userId: string, settings: RegistrationSettings): Promise<void> {
+  const { error } = await db()
+    .from("registration_settings")
+    .upsert({ user_id: userId, ...settings, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  if (error) throw error;
+}
+
+/** Super early bird places already taken in an event, per package id. */
+export async function fetchUsedPlaces(eventId: string): Promise<Record<string, number>> {
+  const { data, error } = await db()
+    .from("registration_claims")
+    .select("package_id")
+    .eq("event_id", eventId)
+    .eq("tier", "super_early");
+  if (error) throw error;
+  const counts: Record<string, number> = {};
+  for (const row of (data ?? []) as { package_id: string }[]) counts[row.package_id] = (counts[row.package_id] ?? 0) + 1;
+  return counts;
 }

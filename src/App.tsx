@@ -16,6 +16,7 @@ const DevSupabaseCheck = import.meta.env.DEV ? lazy(() => import("./pages/DevSup
 // Loaded on demand, so the homepage stays light.
 const EventsPage = lazy(() => import("./pages/EventsPage.tsx"));
 const EventDetailPage = lazy(() => import("./pages/EventDetailPage.tsx"));
+const EventRegisterPage = lazy(() => import("./pages/EventRegisterPage.tsx"));
 // Admin area: Romanian only, no language prefix, loaded only when visited.
 const AdminShell = lazy(() => import("./admin/AdminShell.tsx"));
 const StaffArea = lazy(() => import("./admin/StaffArea.tsx"));
@@ -90,6 +91,14 @@ const App = () => (
               element={
                 <Suspense fallback={null}>
                   <EventDetailPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="events/:slug/register"
+              element={
+                <Suspense fallback={null}>
+                  <EventRegisterPage />
                 </Suspense>
               }
             />

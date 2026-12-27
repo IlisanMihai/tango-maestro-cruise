@@ -3,9 +3,18 @@ import i18n from "@/i18n";
 import "../i18n"; // registers the admin translations
 import { fromBucharestInput, toBucharestInput } from "./datetime";
 import { slugify, SLUG_PATTERN } from "./slug";
-import { emptyEventForm, eventFormSchema, eventFromForm, formFromEvent, type EventFormValues } from "./eventForm";
+import {
+  emptyEventForm,
+  emptyPackage,
+  eventFormSchema,
+  eventFromForm,
+  formFromEvent,
+  type EventFormValues,
+  type PackageFormValues,
+} from "./eventForm";
 import { EVENT_TYPE_OPTIONS } from "./labels";
 import { shortSummary } from "./text";
+import { registrationSettingsErrors } from "./registrationSettings";
 import type { EventRow } from "@/lib/supabase";
 
 describe("Romanian time in the form", () => {
@@ -83,6 +92,114 @@ describe("event form validation", () => {
   it("rejects bad slugs and links", () => {
     expect(errorsOf({ ...valid(), slug: "Milonga Toamnă" })[0]).toMatch(/litere mici/);
     expect(errorsOf({ ...valid(), external_url: "facebook.com/x" })).toContain("Linkul trebuie să înceapă cu https://");
+  });
+});
+
+describe("registration settings", () => {
+  it("stores nothing when there is no registration", () => {
+    const payload = eventFromForm({ ...valid(), registration_url: "https://forms.gle/x" });
+    expect(payload).toMatchObject({ registration_url: null, registration_form: null });
+  });
+
+  it("stores only the link in link mode", () => {
+    const payload = eventFromForm({ ...valid(), registration_mode: "link", registration_url: " https://forms.gle/x " });
+    expect(payload).toMatchObject({ registration_url: "https://forms.gle/x", registration_form: null });
+    expect(errorsOf({ ...valid(), registration_mode: "link" })).toContain(
+      "Adaugă linkul de înregistrare sau alege „Fără înregistrare”.",
+    );
+  });
+
+  const pkg = (fields: Partial<PackageFormValues>): PackageFormValues => ({ ...emptyPackage(), ...fields });
+
+  it("checks the site form packages", () => {
+    const messages = errorsOf({ ...valid(), registration_mode: "form", packages: [pkg({ price: "300 lei" })] });
+    expect(messages).toContain("Scrie numele pachetului.");
+    expect(errorsOf({ ...valid(), registration_mode: "form" })).toContain("Adaugă cel puțin un pachet.");
+  });
+
+  it("checks the price steps only when they are ticked", () => {
+    const base = pkg({ name: "Full pass", price: "120 €", super_early_places: "zece" });
+    expect(errorsOf({ ...valid(), registration_mode: "form", packages: [base] })).toEqual([]);
+    const messages = errorsOf({
+      ...valid(),
+      registration_mode: "form",
+      packages: [{ ...base, has_super_early: true, super_early_price: "80 €", has_early: true, early_price: "100 €" }],
+    });
+    expect(messages).toContain("Scrie un număr de locuri (1 sau mai mult).");
+    expect(messages).toContain("Alege data până la care e valabil.");
+  });
+
+  it("stores the packages with their price steps and reads them back", () => {
+    const values: EventFormValues = {
+      ...valid(),
+      registration_mode: "form",
+      registration_url: "https://forms.gle/old",
+      packages: [
+        pkg({
+          id: "p1",
+          name: " Full pass ",
+          price: "120 €",
+          has_super_early: true,
+          super_early_price: "80 €",
+          super_early_places: "10",
+          has_early: true,
+          early_price: "100 €",
+          early_until: "2027-03-01",
+          // ignored while not ticked
+        }),
+        pkg({ id: "p2", name: "Milonga pass", price: "60 lei", early_price: "50 lei" }),
+      ],
+    };
+    expect(errorsOf(values)).toEqual([]);
+    const payload = eventFromForm(values);
+    expect(payload.registration_url).toBeNull();
+    expect(payload.registration_form).toEqual({
+      packages: [
+        {
+          id: "p1",
+          name: "Full pass",
+          price: "120 €",
+          super_early: { price: "80 €", places: 10 },
+          early: { price: "100 €", until: "2027-03-01" },
+        },
+        { id: "p2", name: "Milonga pass", price: "60 lei" },
+      ],
+    });
+    const row = { ...payload, id: "1", created_by: null, created_at: "", updated_at: "" } as EventRow;
+    const back = formFromEvent(row);
+    expect(back.registration_mode).toBe("form");
+    expect(back.packages[0]).toMatchObject({ id: "p1", has_super_early: true, super_early_places: "10", early_until: "2027-03-01" });
+    expect(eventFromForm(back).registration_form).toEqual(payload.registration_form);
+  });
+
+  it("stores the private lesson option only when it is on", () => {
+    const values = { ...valid(), registration_mode: "form" as const, packages: [pkg({ price: "300 lei" })] };
+    expect(eventFromForm(values).registration_form).not.toHaveProperty("private_lesson");
+    const payload = eventFromForm({ ...values, private_lesson: true });
+    expect(payload.registration_form).toMatchObject({ private_lesson: true });
+    const row = { ...payload, id: "1", created_by: null, created_at: "", updated_at: "" } as EventRow;
+    expect(formFromEvent(row).private_lesson).toBe(true);
+  });
+
+  it("keeps the name as id for packages saved before ids existed", () => {
+    const row = { ...eventFromForm(valid()), id: "1", created_by: null, created_at: "", updated_at: "" } as EventRow;
+    row.registration_form = { packages: [{ name: "Full pass", price: "300 lei" }] };
+    expect(formFromEvent(row).packages[0].id).toBe("Full pass");
+  });
+});
+
+describe("registration settings (Contul meu)", () => {
+  const ok = { sheet_url: "https://script.google.com/macros/s/abc/exec", service: "", template: "", key: "" };
+  it("accepts a Sheet without email, or with a complete EmailJS account", () => {
+    expect(registrationSettingsErrors(ok)).toEqual({});
+    expect(registrationSettingsErrors({ ...ok, service: "service_1", template: "template_1", key: "k" })).toEqual({});
+    expect(registrationSettingsErrors({ ...ok, sheet_url: "" })).toEqual({});
+  });
+  it("rejects a wrong script address and a half-filled EmailJS account", () => {
+    expect(registrationSettingsErrors({ ...ok, sheet_url: "https://docs.google.com/spreadsheets/d/x" })).toEqual({
+      sheet_url: "errors.sheetUrlFormat",
+    });
+    expect(registrationSettingsErrors({ ...ok, service: "service_1" })).toEqual({ emailjs: "errors.emailjsIncomplete" });
   });
 });
 

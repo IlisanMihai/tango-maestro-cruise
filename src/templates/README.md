@@ -20,3 +20,5 @@ Textele sunt în `src/locales/<limbă>/legacy.json` (namespace-ul i18next `legac
 Ruta funcționează automat în toate limbile (`/eveniment-nou`, `/en/eveniment-nou` ...).
 
 Un formular se reactivează punând componenta într-o pagină, de exemplu `<RegistrationSection />` în `src/pages/Index.tsx`.
+
+Pentru evenimente noi folosește formularul general al site-ului, configurat din admin: vezi [`docs/registration/README.md`](../../docs/registration/README.md).

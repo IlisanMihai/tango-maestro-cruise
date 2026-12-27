@@ -5,6 +5,7 @@ import { KeyRound, Loader2 } from "lucide-react";
 import { useAuth } from "../auth";
 import { setMyName } from "../lib/api";
 import { useAdminT } from "../i18n";
+import RegistrationSettingsSection from "../components/RegistrationSettingsSection";
 
 const inputClass =
   "w-full rounded-sm border border-gold/20 bg-secondary/50 px-3 py-2.5 font-body text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
@@ -76,6 +77,8 @@ const AccountPage = () => {
           {t("account.changePassword")}
         </Link>
       </section>
+
+      {session && <RegistrationSettingsSection userId={session.user.id} />}
     </div>
   );
 };

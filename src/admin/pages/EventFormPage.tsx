@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Controller, useForm, type FieldError } from "react-hook-form";
+import { Controller, useFieldArray, useForm, type FieldError } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Camera, Eye, ImageOff, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Camera, Eye, ImageOff, Loader2, Plus, Trash2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EventCard from "@/components/EventCard";
 import { eventImageUrl } from "@/lib/events";
+import { canTakeRegistrations } from "@/lib/registration";
 import type { EventRow, Locale } from "@/lib/supabase";
 import { LANGUAGES } from "@/i18n/languages";
 import defaultEventImage from "@/assets/hero-mobile.webp";
@@ -18,6 +19,8 @@ import {
   InviteError,
   SlugTakenError,
   fetchEventById,
+  fetchRegistrationSettings,
+  fetchUsedPlaces,
   fetchLinkImage,
   fetchLinkPreview,
   saveEvent,
@@ -25,7 +28,9 @@ import {
   type LinkPreview,
 } from "../lib/api";
 import {
+  REGISTRATION_MODES,
   emptyEventForm,
+  emptyPackage,
   eventFormSchema,
   eventFromForm,
   formFromEvent,
@@ -38,6 +43,7 @@ import { resizeImage } from "../lib/resizeImage";
 import DateTimePicker from "../components/DateTimePicker";
 import LocationPicker from "../components/LocationPicker";
 import LinkPrefill from "../components/LinkPrefill";
+import { registrationSettingsQueryKey } from "../lib/registrationSettings";
 import { slugify } from "../lib/slug";
 import { shortSummary } from "../lib/text";
 
@@ -86,6 +92,10 @@ function snapshot(v: Partial<EventFormValues>): string {
     v.status || "draft",
     (v.location ?? "").trim(),
     (v.external_url ?? "").trim(),
+    v.registration_mode || "none",
+    (v.registration_url ?? "").trim(),
+    JSON.stringify(v.packages ?? []),
+    Boolean(v.private_lesson),
     v.image_path ?? null,
     v.latitude ?? null,
     v.longitude ?? null,
@@ -174,6 +184,7 @@ const EventFormPage = () => {
   });
   const { register, handleSubmit, formState, watch, setValue, setError, reset } = form;
   const errors = formState.errors;
+  const packages = useFieldArray({ control: form.control, name: "packages" });
 
   // Fill the form once per event; later data must not overwrite unsaved edits.
   // An unsaved draft kept in this browser (see below) wins over the stored event.
@@ -229,6 +240,23 @@ const EventFormPage = () => {
   }, [titleRo, setValue, form]);
 
   const values = watch();
+
+  // The site form uses the registration settings of whoever created the event.
+  const creatorId = isNew ? session?.user.id : existing.data?.created_by ?? undefined;
+  const ownEvent = creatorId === session?.user.id;
+  const creatorSettings = useQuery({
+    queryKey: registrationSettingsQueryKey(creatorId ?? "none"),
+    queryFn: () => fetchRegistrationSettings(creatorId!),
+    enabled: Boolean(creatorId),
+    refetchOnWindowFocus: true,
+  });
+  // Super early bird places already taken, per package id (existing events only).
+  const usedPlaces = useQuery({
+    queryKey: ["admin", "used-places", id],
+    queryFn: () => fetchUsedPlaces(id!),
+    enabled: !isNew && values.registration_mode === "form",
+  });
+  const settingsMissing = creatorSettings.isSuccess && !canTakeRegistrations(creatorSettings.data);
   const canEdit =
     isNew || !existing.data || profile?.role === "admin" || existing.data.created_by === profile?.id;
 
@@ -308,6 +336,13 @@ const EventFormPage = () => {
 
   const onSubmit = handleSubmit(
     async (formValues) => {
+      if (formValues.registration_mode === "form" && formValues.status === "published" && settingsMissing) {
+        setError("registration_mode", {
+          message: ownEvent ? "errors.registrationSettingsMissing" : "errors.registrationSettingsMissingOther",
+        });
+        toast.error(t("form.toast.invalid"));
+        return;
+      }
       try {
         await saveEvent(eventFromForm(formValues), id);
         clearDraft(draftKey);
@@ -553,6 +588,243 @@ const EventFormPage = () => {
             />
           </Field>
         </div>
+      </Section>
+
+      <Section title={t("form.registration")}>
+        <div
+          role="radiogroup"
+          aria-label={t("form.registration")}
+          className="flex flex-wrap gap-1 rounded-sm border border-gold/20 p-1 sm:inline-flex"
+        >
+          {REGISTRATION_MODES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={values.registration_mode === mode}
+              onClick={() => setValue("registration_mode", mode, { shouldDirty: true, shouldValidate: formState.isSubmitted })}
+              className={`flex-1 rounded-sm px-4 py-2 font-body text-sm transition-colors sm:flex-none ${
+                values.registration_mode === mode
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t(`form.registrationMode.${mode}`)}
+            </button>
+          ))}
+        </div>
+        <p className="font-body text-xs text-muted-foreground">{t(`form.registrationModeHint.${values.registration_mode}`)}</p>
+        {values.registration_mode === "form" && (settingsMissing || errors.registration_mode) && (
+          <div role="alert" className="space-y-2 rounded-sm border border-destructive/50 bg-destructive/10 px-4 py-3 font-body text-sm">
+            <p className="text-foreground">
+              {t(
+                ((errors.registration_mode?.message as string | undefined) ??
+                  (ownEvent ? "errors.registrationSettingsMissing" : "errors.registrationSettingsMissingOther")) as "errors.typeRequired",
+              )}
+            </p>
+            {ownEvent && (
+              <Link to="/admin/account#registration-settings" className="text-gold underline">
+                {t("form.registrationSettingsLink")}
+              </Link>
+            )}
+          </div>
+        )}
+
+        {values.registration_mode === "link" && (
+          <Field
+            label={t("form.registrationUrl")}
+            htmlFor="registration_url"
+            hint={t("form.registrationUrlHint")}
+            error={errors.registration_url}
+          >
+            <input
+              id="registration_url"
+              type="url"
+              inputMode="url"
+              placeholder="https://"
+              className={inputClass}
+              aria-invalid={Boolean(errors.registration_url)}
+              {...register("registration_url")}
+            />
+          </Field>
+        )}
+
+        {values.registration_mode === "form" && (
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <p id="packages-label" className="font-body text-sm text-foreground/80">
+                {t("form.packages")}
+              </p>
+              <p className="font-body text-xs text-muted-foreground">{t("form.packagesHint")}</p>
+              {packages.fields.map((field, index) => {
+                const pkgErrors = errors.packages?.[index];
+                const pkg = values.packages[index];
+                const errorText = (message?: string) =>
+                  message ? (
+                    <p role="alert" className="mt-1 font-body text-sm text-destructive">
+                      {t(message as "errors.typeRequired")}
+                    </p>
+                  ) : null;
+                const used = usedPlaces.data?.[pkg?.id ?? ""] ?? 0;
+                return (
+                  <div key={field.id} className="space-y-3 rounded-sm border border-gold/15 bg-secondary/20 p-3">
+                    <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
+                      <div className="min-w-0 flex-[2_1_12rem]">
+                        <input
+                          aria-label={t("form.packageName", { number: index + 1 })}
+                          placeholder={t("form.packageNamePlaceholder")}
+                          className={inputClass}
+                          aria-invalid={Boolean(pkgErrors?.name)}
+                          {...register(`packages.${index}.name`)}
+                        />
+                        {errorText(pkgErrors?.name?.message)}
+                      </div>
+                      <div className="min-w-0 flex-[1_1_7rem]">
+                        <input
+                          aria-label={t("form.packagePrice", { number: index + 1 })}
+                          placeholder={t("form.packagePricePlaceholder")}
+                          className={inputClass}
+                          aria-invalid={Boolean(pkgErrors?.price)}
+                          {...register(`packages.${index}.price`)}
+                        />
+                        {errorText(pkgErrors?.price?.message)}
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => packages.move(index, index - 1)}
+                          disabled={index === 0}
+                          aria-label={t("form.packageUp")}
+                          className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => packages.move(index, index + 1)}
+                          disabled={index === packages.fields.length - 1}
+                          aria-label={t("form.packageDown")}
+                          className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => packages.remove(index)}
+                          aria-label={t("form.packageRemove")}
+                          className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-x-5 gap-y-2 font-body text-sm text-foreground/80">
+                      <span className="text-muted-foreground">{t("form.priceSteps")}</span>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" className="accent-[hsl(var(--primary))]" {...register(`packages.${index}.has_super_early`)} />
+                        Super early bird
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" className="accent-[hsl(var(--primary))]" {...register(`packages.${index}.has_early`)} />
+                        Early bird
+                      </label>
+                    </div>
+
+                    {pkg?.has_super_early && (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor={`pkg-${index}-se-price`} className="mb-1 block font-body text-xs text-foreground/80">
+                            {t("form.superEarlyPrice")}
+                          </label>
+                          <input
+                            id={`pkg-${index}-se-price`}
+                            placeholder="80 €"
+                            className={inputClass}
+                            aria-invalid={Boolean(pkgErrors?.super_early_price)}
+                            {...register(`packages.${index}.super_early_price`)}
+                          />
+                          {errorText(pkgErrors?.super_early_price?.message)}
+                        </div>
+                        <div>
+                          <label htmlFor={`pkg-${index}-se-places`} className="mb-1 block font-body text-xs text-foreground/80">
+                            {t("form.superEarlyPlaces")}
+                          </label>
+                          <input
+                            id={`pkg-${index}-se-places`}
+                            inputMode="numeric"
+                            placeholder="10"
+                            className={inputClass}
+                            aria-invalid={Boolean(pkgErrors?.super_early_places)}
+                            {...register(`packages.${index}.super_early_places`)}
+                          />
+                          {errorText(pkgErrors?.super_early_places?.message) ?? (
+                            !isNew && (
+                              <p className="mt-1 font-body text-xs text-muted-foreground">
+                                {t("form.superEarlyUsed", { used })}
+                              </p>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {pkg?.has_early && (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor={`pkg-${index}-e-price`} className="mb-1 block font-body text-xs text-foreground/80">
+                            {t("form.earlyPrice")}
+                          </label>
+                          <input
+                            id={`pkg-${index}-e-price`}
+                            placeholder="100 €"
+                            className={inputClass}
+                            aria-invalid={Boolean(pkgErrors?.early_price)}
+                            {...register(`packages.${index}.early_price`)}
+                          />
+                          {errorText(pkgErrors?.early_price?.message)}
+                        </div>
+                        <div>
+                          <label htmlFor={`pkg-${index}-e-until`} className="mb-1 block font-body text-xs text-foreground/80">
+                            {t("form.earlyUntil")}
+                          </label>
+                          <input
+                            id={`pkg-${index}-e-until`}
+                            type="date"
+                            className={inputClass}
+                            aria-invalid={Boolean(pkgErrors?.early_until)}
+                            {...register(`packages.${index}.early_until`)}
+                          />
+                          {errorText(pkgErrors?.early_until?.message)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {errors.packages?.message && (
+                <p role="alert" className="font-body text-sm text-destructive">
+                  {t(errors.packages.message as "errors.typeRequired")}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => packages.append(emptyPackage())}
+                className="inline-flex items-center gap-2 rounded-sm border border-gold/40 px-4 py-2.5 font-body text-sm text-parchment hover:border-gold/70"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {t("form.packageAdd")}
+              </button>
+            </div>
+            <div>
+              <label className="flex items-center gap-2 font-body text-sm text-foreground/80">
+                <input type="checkbox" className="accent-[hsl(var(--primary))]" {...register("private_lesson")} />
+                {t("form.privateLesson")}
+              </label>
+              <p className="mt-1 font-body text-xs text-muted-foreground">{t("form.privateLessonHint")}</p>
+            </div>
+          </div>
+        )}
       </Section>
 
       <Section title={t("form.location")}>
