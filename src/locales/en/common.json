@@ -85,5 +85,9 @@
   "registration.closed": "Registration for this event is closed.",
   "registration.unavailable": "Online registration is not available for this event at the moment.",
   "registration.successSaved": "We received your registration. The organizer will contact you with the details.",
-  "registration.noteContact": "For questions, write to us at"
+  "registration.noteContact": "For questions, write to us at",
+  "registration.placesLeft": "places left at this price: {{places}}",
+  "registration.until": "until {{date}}",
+  "registration.priceChanged": "The price of {{package}} has just changed: it is now {{price}} ({{tier}}). Press \"Send registration\" again to confirm.",
+  "registration.privateLesson": "I would also like a private lesson"
 }

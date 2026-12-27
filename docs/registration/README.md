@@ -12,6 +12,23 @@ formular pentru toate evenimentele. Setările sunt în două locuri:
   **pachetele**: numele (în engleză) și prețul, exact cum apar pe pagină, de exemplu `300 lei` sau `60 €`.
   Ordinea din admin este ordinea de pe pagină.
 
+### Prețuri early bird
+
+La fiecare pachet, pe lângă prețul standard, poți bifa:
+
+- **Super early bird:** un preț pentru primele N înscrieri la acel pachet (N îl alegi tu, la fiecare pachet).
+- **Early bird:** un preț valabil până la o dată, inclusiv ziua respectivă (ora României).
+
+Ordinea e mereu: super early bird cât mai sunt locuri, apoi early bird până la dată, apoi standard.
+Pagina arată prețul valabil în acel moment și câte locuri mai sunt la super early bird. Când cineva
+trimite formularul, baza de date verifică din nou prețul: dacă între timp s-a ocupat ultimul loc sau a
+trecut data, participantul vede noul preț și trebuie să apese din nou „Trimite” ca să-l confirme.
+Doi oameni nu pot lua simultan același ultim loc.
+
+Locurile ocupate se numără în Supabase (tabelul `registration_claims`, fără nume sau emailuri). În admin,
+la pachet, vezi „Ocupate până acum”. O înscriere numărată rămâne numărată: dacă cineva renunță, rezolvi
+manual. Dacă schimbi numărul de locuri, se aplică imediat.
+
 La un eveniment se folosesc mereu setările celui care a creat evenimentul, chiar dacă îl editează
 altcineva. Dacă își schimbă setările, schimbarea se aplică la toate evenimentele lui. Un eveniment cu
 formularul site-ului nu poate fi publicat cât timp creatorul lui nu are linkul Google Sheet (ca ciornă se poate salva).
@@ -67,7 +84,9 @@ Variabilele trimise de site, pe care le poți folosi în subiect și în text:
 | `{{email}}` | emailul participantului | ana@example.com |
 | `{{phone}}` | telefonul (poate fi gol) | 0740 123 456 |
 | `{{package}}` | pachetul ales | Full pass |
-| `{{price}}` | prețul pachetului, cum e scris în admin | 300 lei |
+| `{{price}}` | prețul plătit, cum e scris în admin (cel valabil în momentul înscrierii) | 100 € |
+| `{{price_tier}}` | treapta de preț: Super early bird, Early bird sau Standard | Early bird |
+| `{{private_lesson}}` | „Da” / „Nu” dacă evenimentul are bifa de oră privată, altfel gol | Da |
 | `{{event_title}}` | titlul evenimentului, în română | Weekend cu Carolina Jador |
 | `{{event_date}}` | data (și ora), în română | sâmbătă, 7 noiembrie 2026, 20:00–23:30 (o zi) sau 7–8 noiembrie 2026 (mai multe zile) |
 | `{{event_location}}` | locul evenimentului | Feeling Dance Studio, Oradea |
@@ -90,41 +109,46 @@ un singur rând. În EmailJS, la conținutul șablonului, deschide editorul de c
 <p>Bună {{name}},</p>
 <p>Mulțumim pentru înregistrarea la <strong>{{event_title}}</strong><br>
 {{event_date}}, {{event_location}}</p>
-<p>Pachet ales: <strong>{{package}}</strong> – {{price}}</p>
+<p>Pachet ales: <strong>{{package}}</strong> – {{price}} ({{price_tier}})</p>
+<p>În curând vei primi un alt email cu variantele de plată și toate detaliile.</p>
 <p>Detalii: <a href="{{event_url}}">{{event_url}}</a></p>
-<p>Pe curând,<br>Tango Oradea</p>
+<p>Te așteptăm cu drag,<br>Tango Oradea</p>
 {{/is_ro}}
 {{#is_en}}
 <p>Hi {{name}},</p>
 <p>Thank you for registering for <strong>{{event_title}}</strong><br>
 {{event_date}}, {{event_location}}</p>
-<p>Your package: <strong>{{package}}</strong> – {{price}}</p>
+<p>Your package: <strong>{{package}}</strong> – {{price}} ({{price_tier}})</p>
+<p>You will soon receive another email with the payment options and all the details.</p>
 <p>Details: <a href="{{event_url}}">{{event_url}}</a></p>
-<p>See you soon,<br>Tango Oradea</p>
+<p>We look forward to welcoming you,<br>Tango Oradea</p>
 {{/is_en}}
 {{#is_hu}}
 <p>Kedves {{name}}!</p>
 <p>Köszönjük, hogy regisztráltál a(z) <strong>{{event_title}}</strong> eseményre<br>
 {{event_date}}, {{event_location}}</p>
-<p>Választott csomag: <strong>{{package}}</strong> – {{price}}</p>
+<p>Választott csomag: <strong>{{package}}</strong> – {{price}} ({{price_tier}})</p>
+<p>Hamarosan küldünk egy újabb e-mailt a fizetési lehetőségekkel és a részletekkel.</p>
 <p>Részletek: <a href="{{event_url}}">{{event_url}}</a></p>
-<p>Hamarosan találkozunk!<br>Tango Oradea</p>
+<p>Szeretettel várunk!<br>Tango Oradea</p>
 {{/is_hu}}
 {{#is_es}}
 <p>Hola {{name}}:</p>
 <p>Gracias por inscribirte en <strong>{{event_title}}</strong><br>
 {{event_date}}, {{event_location}}</p>
-<p>Tu paquete: <strong>{{package}}</strong> – {{price}}</p>
+<p>Tu paquete: <strong>{{package}}</strong> – {{price}} ({{price_tier}})</p>
+<p>En breve recibirás otro correo con las opciones de pago y todos los detalles.</p>
 <p>Detalles: <a href="{{event_url}}">{{event_url}}</a></p>
-<p>¡Hasta pronto!<br>Tango Oradea</p>
+<p>¡Te esperamos con mucho cariño!<br>Tango Oradea</p>
 {{/is_es}}
 {{#is_sk}}
 <p>Ahoj {{name}},</p>
 <p>ďakujeme za registráciu na <strong>{{event_title}}</strong><br>
 {{event_date}}, {{event_location}}</p>
-<p>Vybraný balík: <strong>{{package}}</strong> – {{price}}</p>
+<p>Vybraný balík: <strong>{{package}}</strong> – {{price}} ({{price_tier}})</p>
+<p>Čoskoro ti pošleme ďalší e-mail s možnosťami platby a všetkými podrobnosťami.</p>
 <p>Podrobnosti: <a href="{{event_url}}">{{event_url}}</a></p>
-<p>Dovidenia čoskoro,<br>Tango Oradea</p>
+<p>Tešíme sa na teba,<br>Tango Oradea</p>
 {{/is_sk}}
 ```
 
@@ -133,7 +157,7 @@ un singur rând. În EmailJS, la conținutul șablonului, deschide editorul de c
 
 Titlul, data și locul evenimentului rămân în română în toate limbile.
 
-În Google Sheet ajung doar datele participantului: `submitted_at`, `name`, `email`, `phone`, `package` și `price`. Evenimentul îl știi după tab. Restul variabilelor sunt doar pentru email.
+În Google Sheet ajung doar datele participantului: `submitted_at`, `name`, `email`, `phone`, `package`, `price`, `price_tier` și `private_lesson` (Da / Nu, gol dacă evenimentul nu are bifa de oră privată). Evenimentul îl știi după tab. Restul variabilelor sunt doar pentru email.
 
 ## Ordinea la trimitere
 

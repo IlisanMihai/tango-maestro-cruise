@@ -11,16 +11,20 @@ import {
   EmailError,
   buildSubmission,
   canTakeRegistrations,
+  claimRegistrationPrice,
   fetchEventRegistrationSettings,
+  fetchPriceStatus,
   hasRegistrationForm,
   sendsEmail,
   submitRegistration,
   type RegistrationInput,
 } from "@/lib/registration";
+import { TIER_LABELS, currentPrice, packageKey, type CurrentPrice, type PriceTier } from "@/lib/pricing";
+import type { RegistrationPackage } from "@/lib/supabase";
 import { isSupabaseConfigured } from "@/lib/supabaseConfig";
 import { setPageMetadata } from "@/lib/utils";
 import { useLocalizedPath } from "@/i18n/useLocalizedPath";
-import { DEFAULT_LANGUAGE, SITE_URL, isLanguage } from "@/i18n/languages";
+import { DEFAULT_LANGUAGE, INTL_LOCALES, SITE_URL, isLanguage } from "@/i18n/languages";
 import defaultEventImage from "@/assets/hero-mobile.webp";
 
 const inputClass =
@@ -55,6 +59,23 @@ const EventRegisterPage = () => {
   });
   const settings = settingsQuery.data ?? null;
   const available = canTakeRegistrations(settings);
+
+  // Used super early bird places, only needed when a package has them.
+  const hasPlaces = Boolean(form?.packages.some((pkg) => pkg.super_early));
+  const statusQuery = useQuery({
+    queryKey: ["event", "registration-prices", event?.id],
+    queryFn: () => fetchPriceStatus(event!.id),
+    enabled: Boolean(event?.id && hasPlaces),
+    retry: false,
+  });
+  // Price confirmed by the database after it changed while the visitor was on the page.
+  const [overrides, setOverrides] = useState<Record<string, { tier: PriceTier; price: string }>>({});
+  const priceOf = (pkg: RegistrationPackage): CurrentPrice =>
+    overrides[packageKey(pkg)] ?? currentPrice(pkg, statusQuery.data?.[packageKey(pkg)] ?? 0);
+  const formatDay = (day: string) =>
+    new Intl.DateTimeFormat(INTL_LOCALES[language], { day: "numeric", month: "long", timeZone: "UTC" }).format(
+      new Date(`${day}T12:00:00Z`),
+    );
 
   const [input, setInput] = useState<RegistrationInput>({ name: "", email: "", phone: "", packageIndex: -1 });
   // Hidden field that people never see; bots fill it in.
@@ -98,7 +119,21 @@ const EventRegisterPage = () => {
     }
     setStatus("sending");
     try {
-      const emailed = await submitRegistration(settings, buildSubmission(event, form, input, language, SITE_URL + eventPath));
+      const pkg = form.packages[input.packageIndex];
+      const shown = priceOf(pkg);
+      const claim = await claimRegistrationPrice(event.id, packageKey(pkg), shown.tier);
+      if (!claim.claimed) {
+        // The price changed (last cheap place taken, date passed): show it and let the visitor confirm.
+        setOverrides((o) => ({ ...o, [packageKey(pkg)]: { tier: claim.tier, price: claim.price } }));
+        void statusQuery.refetch();
+        setProblem(t("registration.priceChanged", { package: pkg.name, price: claim.price, tier: TIER_LABELS[claim.tier] }));
+        setStatus("idle");
+        return;
+      }
+      const emailed = await submitRegistration(
+        settings,
+        buildSubmission(event, form, input, language, SITE_URL + eventPath, { tier: claim.tier, price: claim.price }),
+      );
       setStatus(emailed ? "done" : "saved");
     } catch (error) {
       setStatus(error instanceof EmailError ? "doneNoEmail" : "error");
@@ -134,14 +169,16 @@ const EventRegisterPage = () => {
           </div>
         )}
 
-        {(query.isPending || (form && settingsQuery.isPending)) && isSupabaseConfigured && !query.isError && (
+        {(query.isPending || (form && (settingsQuery.isPending || (hasPlaces && statusQuery.isPending)))) &&
+          isSupabaseConfigured &&
+          !query.isError && (
           <div className="max-w-lg mx-auto px-6 pt-8" aria-busy="true">
             <div className="h-10 w-2/3 animate-pulse rounded-sm bg-secondary/40" />
             <div className="mt-6 h-64 w-full animate-pulse rounded-sm bg-secondary/40" />
           </div>
         )}
 
-        {event && form && !settingsQuery.isPending && (
+        {event && form && !settingsQuery.isPending && !(hasPlaces && statusQuery.isPending) && (
           <div className="max-w-content mx-auto px-6">
             <div className="mx-auto max-w-lg pt-8">
               <div className="mb-6 aspect-[16/9] w-full overflow-hidden rounded-sm bg-secondary/40">
@@ -230,7 +267,9 @@ const EventRegisterPage = () => {
                   <fieldset>
                     <legend className="mb-3 font-body text-sm text-foreground/80">{t("registration.choosePackage")}</legend>
                     <div className="space-y-2">
-                      {form.packages.map((pkg, index) => (
+                      {form.packages.map((pkg, index) => {
+                        const now = priceOf(pkg);
+                        return (
                         <label
                           key={index}
                           className={`flex cursor-pointer items-center justify-between gap-4 rounded-sm border px-4 py-3 font-body transition-colors ${
@@ -249,11 +288,39 @@ const EventRegisterPage = () => {
                             />
                             <span className="text-foreground">{pkg.name}</span>
                           </span>
-                          <span className="whitespace-nowrap text-gold">{pkg.price}</span>
+                          <span className="flex flex-col items-end text-right">
+                            <span className="whitespace-nowrap text-gold">
+                              {now.tier !== "standard" && (
+                                <s className="mr-2 text-sm text-muted-foreground">{pkg.price}</s>
+                              )}
+                              {now.price}
+                            </span>
+                            {now.tier !== "standard" && (
+                              <span className="text-xs text-primary">
+                                {TIER_LABELS[now.tier]}
+                                {now.placesLeft !== undefined &&
+                                  ` · ${t("registration.placesLeft", { places: now.placesLeft })}`}
+                                {now.until && ` · ${t("registration.until", { date: formatDay(now.until) })}`}
+                              </span>
+                            )}
+                          </span>
                         </label>
-                      ))}
+                        );
+                      })}
                     </div>
                   </fieldset>
+
+                  {form.private_lesson && (
+                    <label className="flex cursor-pointer items-center gap-3 font-body text-sm text-foreground">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[hsl(var(--primary))]"
+                        checked={Boolean(input.privateLesson)}
+                        onChange={(e) => setInput({ ...input, privateLesson: e.target.checked })}
+                      />
+                      {t("registration.privateLesson")}
+                    </label>
+                  )}
 
                   {(problem || status === "error") && (
                     <p role="alert" className="font-body text-sm text-destructive">

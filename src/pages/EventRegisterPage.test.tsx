@@ -8,6 +8,8 @@ import type { EventRow } from "@/lib/supabase";
 const fetchEventBySlug = vi.hoisted(() => vi.fn());
 const submitRegistration = vi.hoisted(() => vi.fn());
 const fetchEventRegistrationSettings = vi.hoisted(() => vi.fn());
+const claimRegistrationPrice = vi.hoisted(() => vi.fn());
+const fetchPriceStatus = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/supabaseConfig", () => ({ isSupabaseConfigured: true, supabaseUrl: "https://example.supabase.co" }));
 vi.mock("@/lib/events", async (importOriginal) => ({
@@ -18,6 +20,8 @@ vi.mock("@/lib/registration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/registration")>()),
   submitRegistration,
   fetchEventRegistrationSettings,
+  claimRegistrationPrice,
+  fetchPriceStatus,
 }));
 vi.mock("@/components/PageHeader", () => ({ default: () => null }));
 vi.mock("@/components/Footer", () => ({ default: () => null }));
@@ -78,6 +82,14 @@ describe("EventRegisterPage", () => {
     submitRegistration.mockReset();
     fetchEventRegistrationSettings.mockReset();
     fetchEventRegistrationSettings.mockResolvedValue(settings);
+    claimRegistrationPrice.mockReset();
+    claimRegistrationPrice.mockImplementation(async (_e: string, _p: string, tier: string) => ({
+      tier,
+      price: tier === "standard" ? "60 lei" : "?",
+      claimed: true,
+    }));
+    fetchPriceStatus.mockReset();
+    fetchPriceStatus.mockResolvedValue({});
     await i18n.changeLanguage("ro");
   });
 
@@ -103,6 +115,27 @@ describe("EventRegisterPage", () => {
     );
   });
 
+  it("offers the private lesson checkbox only when the event enables it", async () => {
+    fetchEventBySlug.mockResolvedValue(event());
+    const first = renderPage();
+    await screen.findByText("Weekend de tango");
+    expect(screen.queryByLabelText("Doresc și o oră privată")).toBeNull();
+    first.unmount();
+
+    fetchEventBySlug.mockResolvedValue(
+      event({ registration_form: { packages: [{ name: "Full pass", price: "300 lei" }], private_lesson: true } }),
+    );
+    submitRegistration.mockResolvedValue(true);
+    renderPage();
+    fireEvent.click(await screen.findByLabelText("Doresc și o oră privată"));
+    fireEvent.change(screen.getByLabelText("Nume complet"), { target: { value: "Ana Pop" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ana@example.com" } });
+    fireEvent.click(screen.getByLabelText(/Full pass/));
+    fireEvent.click(screen.getByRole("button", { name: "Trimite înregistrarea" }));
+    expect(await screen.findByText("Mulțumim, te-ai înregistrat!")).toBeInTheDocument();
+    expect(submitRegistration).toHaveBeenCalledWith(settings, expect.objectContaining({ private_lesson: "Da" }));
+  });
+
   it("does not mention an email when the creator set up none", async () => {
     fetchEventBySlug.mockResolvedValue(event());
     fetchEventRegistrationSettings.mockResolvedValue({ ...settings, emailjs_service_id: null, emailjs_template_id: null, emailjs_public_key: null });
@@ -123,6 +156,47 @@ describe("EventRegisterPage", () => {
     renderPage();
     expect(await screen.findByText("Înregistrările online nu sunt disponibile momentan pentru acest eveniment.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Trimite înregistrarea" })).toBeNull();
+  });
+
+  it("shows the price that applies now and asks to confirm when it changed", async () => {
+    fetchEventBySlug.mockResolvedValue(
+      event({
+        registration_form: {
+          packages: [
+            {
+              id: "full",
+              name: "Full pass",
+              price: "120 €",
+              super_early: { price: "80 €", places: 10 },
+              early: { price: "100 €", until: "2099-01-01" },
+            },
+          ],
+        },
+      }),
+    );
+    fetchPriceStatus.mockResolvedValue({ full: 9 });
+    renderPage();
+    expect(await screen.findByText("80 €")).toBeInTheDocument();
+    expect(screen.getByText(/locuri rămase la acest preț: 1/)).toBeInTheDocument();
+
+    // Someone took the last place meanwhile: the database answers with early bird, not counted.
+    claimRegistrationPrice.mockResolvedValueOnce({ tier: "early", price: "100 €", claimed: false });
+    fireEvent.change(screen.getByLabelText("Nume complet"), { target: { value: "Ana Pop" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ana@example.com" } });
+    fireEvent.click(screen.getByLabelText(/Full pass/));
+    fireEvent.click(screen.getByRole("button", { name: "Trimite înregistrarea" }));
+    expect(await screen.findByText(/acum este 100 € \(Early bird\)/)).toBeInTheDocument();
+    expect(submitRegistration).not.toHaveBeenCalled();
+
+    claimRegistrationPrice.mockResolvedValueOnce({ tier: "early", price: "100 €", claimed: true });
+    submitRegistration.mockResolvedValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Trimite înregistrarea" }));
+    expect(await screen.findByText("Mulțumim, te-ai înregistrat!")).toBeInTheDocument();
+    expect(claimRegistrationPrice).toHaveBeenLastCalledWith("1", "full", "early");
+    expect(submitRegistration).toHaveBeenCalledWith(
+      settings,
+      expect.objectContaining({ price: "100 €", price_tier: "Early bird", package: "Full pass" }),
+    );
   });
 
   it("closes registration once the event is over", async () => {

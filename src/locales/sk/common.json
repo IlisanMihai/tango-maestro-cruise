@@ -85,5 +85,9 @@
   "registration.closed": "Registrácia na toto podujatie je ukončená.",
   "registration.unavailable": "Online registrácia na toto podujatie momentálne nie je dostupná.",
   "registration.successSaved": "Tvoju registráciu sme dostali. Organizátor ťa bude kontaktovať s podrobnosťami.",
-  "registration.noteContact": "S otázkami nám napíš na"
+  "registration.noteContact": "S otázkami nám napíš na",
+  "registration.placesLeft": "zostávajúce miesta za túto cenu: {{places}}",
+  "registration.until": "do {{date}}",
+  "registration.priceChanged": "Cena balíka {{package}} sa medzitým zmenila: teraz je {{price}} ({{tier}}). Na potvrdenie znova stlač „Odoslať registráciu“.",
+  "registration.privateLesson": "Mám záujem aj o súkromnú hodinu"
 }

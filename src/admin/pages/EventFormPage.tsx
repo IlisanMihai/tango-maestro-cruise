@@ -20,6 +20,7 @@ import {
   SlugTakenError,
   fetchEventById,
   fetchRegistrationSettings,
+  fetchUsedPlaces,
   fetchLinkImage,
   fetchLinkPreview,
   saveEvent,
@@ -29,6 +30,7 @@ import {
 import {
   REGISTRATION_MODES,
   emptyEventForm,
+  emptyPackage,
   eventFormSchema,
   eventFromForm,
   formFromEvent,
@@ -92,7 +94,8 @@ function snapshot(v: Partial<EventFormValues>): string {
     (v.external_url ?? "").trim(),
     v.registration_mode || "none",
     (v.registration_url ?? "").trim(),
-    (v.packages ?? []).map((pkg) => [(pkg?.name ?? "").trim(), (pkg?.price ?? "").trim()]),
+    JSON.stringify(v.packages ?? []),
+    Boolean(v.private_lesson),
     v.image_path ?? null,
     v.latitude ?? null,
     v.longitude ?? null,
@@ -246,6 +249,12 @@ const EventFormPage = () => {
     queryFn: () => fetchRegistrationSettings(creatorId!),
     enabled: Boolean(creatorId),
     refetchOnWindowFocus: true,
+  });
+  // Super early bird places already taken, per package id (existing events only).
+  const usedPlaces = useQuery({
+    queryKey: ["admin", "used-places", id],
+    queryFn: () => fetchUsedPlaces(id!),
+    enabled: !isNew && values.registration_mode === "form",
   });
   const settingsMissing = creatorSettings.isSuccess && !canTakeRegistrations(creatorSettings.data);
   const canEdit =
@@ -647,66 +656,152 @@ const EventFormPage = () => {
                 {t("form.packages")}
               </p>
               <p className="font-body text-xs text-muted-foreground">{t("form.packagesHint")}</p>
-              {packages.fields.map((field, index) => (
-                <div key={field.id} className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
-                  <div className="min-w-0 flex-[2_1_12rem]">
-                    <input
-                      aria-label={t("form.packageName", { number: index + 1 })}
-                      placeholder={t("form.packageNamePlaceholder")}
-                      className={inputClass}
-                      aria-invalid={Boolean(errors.packages?.[index]?.name)}
-                      {...register(`packages.${index}.name`)}
-                    />
-                    {errors.packages?.[index]?.name?.message && (
-                      <p role="alert" className="mt-1 font-body text-sm text-destructive">
-                        {t(errors.packages[index]!.name!.message as "errors.typeRequired")}
-                      </p>
+              {packages.fields.map((field, index) => {
+                const pkgErrors = errors.packages?.[index];
+                const pkg = values.packages[index];
+                const errorText = (message?: string) =>
+                  message ? (
+                    <p role="alert" className="mt-1 font-body text-sm text-destructive">
+                      {t(message as "errors.typeRequired")}
+                    </p>
+                  ) : null;
+                const used = usedPlaces.data?.[pkg?.id ?? ""] ?? 0;
+                return (
+                  <div key={field.id} className="space-y-3 rounded-sm border border-gold/15 bg-secondary/20 p-3">
+                    <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
+                      <div className="min-w-0 flex-[2_1_12rem]">
+                        <input
+                          aria-label={t("form.packageName", { number: index + 1 })}
+                          placeholder={t("form.packageNamePlaceholder")}
+                          className={inputClass}
+                          aria-invalid={Boolean(pkgErrors?.name)}
+                          {...register(`packages.${index}.name`)}
+                        />
+                        {errorText(pkgErrors?.name?.message)}
+                      </div>
+                      <div className="min-w-0 flex-[1_1_7rem]">
+                        <input
+                          aria-label={t("form.packagePrice", { number: index + 1 })}
+                          placeholder={t("form.packagePricePlaceholder")}
+                          className={inputClass}
+                          aria-invalid={Boolean(pkgErrors?.price)}
+                          {...register(`packages.${index}.price`)}
+                        />
+                        {errorText(pkgErrors?.price?.message)}
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => packages.move(index, index - 1)}
+                          disabled={index === 0}
+                          aria-label={t("form.packageUp")}
+                          className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => packages.move(index, index + 1)}
+                          disabled={index === packages.fields.length - 1}
+                          aria-label={t("form.packageDown")}
+                          className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => packages.remove(index)}
+                          aria-label={t("form.packageRemove")}
+                          className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-x-5 gap-y-2 font-body text-sm text-foreground/80">
+                      <span className="text-muted-foreground">{t("form.priceSteps")}</span>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" className="accent-[hsl(var(--primary))]" {...register(`packages.${index}.has_super_early`)} />
+                        Super early bird
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" className="accent-[hsl(var(--primary))]" {...register(`packages.${index}.has_early`)} />
+                        Early bird
+                      </label>
+                    </div>
+
+                    {pkg?.has_super_early && (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor={`pkg-${index}-se-price`} className="mb-1 block font-body text-xs text-foreground/80">
+                            {t("form.superEarlyPrice")}
+                          </label>
+                          <input
+                            id={`pkg-${index}-se-price`}
+                            placeholder="80 €"
+                            className={inputClass}
+                            aria-invalid={Boolean(pkgErrors?.super_early_price)}
+                            {...register(`packages.${index}.super_early_price`)}
+                          />
+                          {errorText(pkgErrors?.super_early_price?.message)}
+                        </div>
+                        <div>
+                          <label htmlFor={`pkg-${index}-se-places`} className="mb-1 block font-body text-xs text-foreground/80">
+                            {t("form.superEarlyPlaces")}
+                          </label>
+                          <input
+                            id={`pkg-${index}-se-places`}
+                            inputMode="numeric"
+                            placeholder="10"
+                            className={inputClass}
+                            aria-invalid={Boolean(pkgErrors?.super_early_places)}
+                            {...register(`packages.${index}.super_early_places`)}
+                          />
+                          {errorText(pkgErrors?.super_early_places?.message) ?? (
+                            !isNew && (
+                              <p className="mt-1 font-body text-xs text-muted-foreground">
+                                {t("form.superEarlyUsed", { used })}
+                              </p>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {pkg?.has_early && (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor={`pkg-${index}-e-price`} className="mb-1 block font-body text-xs text-foreground/80">
+                            {t("form.earlyPrice")}
+                          </label>
+                          <input
+                            id={`pkg-${index}-e-price`}
+                            placeholder="100 €"
+                            className={inputClass}
+                            aria-invalid={Boolean(pkgErrors?.early_price)}
+                            {...register(`packages.${index}.early_price`)}
+                          />
+                          {errorText(pkgErrors?.early_price?.message)}
+                        </div>
+                        <div>
+                          <label htmlFor={`pkg-${index}-e-until`} className="mb-1 block font-body text-xs text-foreground/80">
+                            {t("form.earlyUntil")}
+                          </label>
+                          <input
+                            id={`pkg-${index}-e-until`}
+                            type="date"
+                            className={inputClass}
+                            aria-invalid={Boolean(pkgErrors?.early_until)}
+                            {...register(`packages.${index}.early_until`)}
+                          />
+                          {errorText(pkgErrors?.early_until?.message)}
+                        </div>
+                      </div>
                     )}
                   </div>
-                  <div className="min-w-0 flex-[1_1_7rem]">
-                    <input
-                      aria-label={t("form.packagePrice", { number: index + 1 })}
-                      placeholder={t("form.packagePricePlaceholder")}
-                      className={inputClass}
-                      aria-invalid={Boolean(errors.packages?.[index]?.price)}
-                      {...register(`packages.${index}.price`)}
-                    />
-                    {errors.packages?.[index]?.price?.message && (
-                      <p role="alert" className="mt-1 font-body text-sm text-destructive">
-                        {t(errors.packages[index]!.price!.message as "errors.typeRequired")}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => packages.move(index, index - 1)}
-                      disabled={index === 0}
-                      aria-label={t("form.packageUp")}
-                      className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
-                    >
-                      <ArrowUp className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => packages.move(index, index + 1)}
-                      disabled={index === packages.fields.length - 1}
-                      aria-label={t("form.packageDown")}
-                      className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
-                    >
-                      <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => packages.remove(index)}
-                      aria-label={t("form.packageRemove")}
-                      className="rounded-sm border border-gold/20 p-2.5 text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
               {errors.packages?.message && (
                 <p role="alert" className="font-body text-sm text-destructive">
                   {t(errors.packages.message as "errors.typeRequired")}
@@ -714,12 +809,19 @@ const EventFormPage = () => {
               )}
               <button
                 type="button"
-                onClick={() => packages.append({ name: "", price: "" })}
+                onClick={() => packages.append(emptyPackage())}
                 className="inline-flex items-center gap-2 rounded-sm border border-gold/40 px-4 py-2.5 font-body text-sm text-parchment hover:border-gold/70"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 {t("form.packageAdd")}
               </button>
+            </div>
+            <div>
+              <label className="flex items-center gap-2 font-body text-sm text-foreground/80">
+                <input type="checkbox" className="accent-[hsl(var(--primary))]" {...register("private_lesson")} />
+                {t("form.privateLesson")}
+              </label>
+              <p className="mt-1 font-body text-xs text-muted-foreground">{t("form.privateLessonHint")}</p>
             </div>
           </div>
         )}

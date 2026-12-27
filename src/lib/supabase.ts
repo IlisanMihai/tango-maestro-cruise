@@ -30,11 +30,23 @@ export type Locale = "ro" | "en" | "hu" | "es" | "sk";
 export type I18nText = { ro: string } & Partial<Record<Exclude<Locale, "ro">, string>>;
 
 /** One option of the registration form (names are in English only). */
-export type RegistrationPackage = { name: string; price: string };
+export type RegistrationPackage = {
+  /** Stable id (counts of used places refer to it, so reordering or renaming keeps them). */
+  id?: string;
+  name: string;
+  /** Standard price, e.g. "120 €". */
+  price: string;
+  /** Lower price for the first `places` sign-ups of this package. */
+  super_early?: { price: string; places: number };
+  /** Lower price until the end of `until` (YYYY-MM-DD, Romanian time). */
+  early?: { price: string; until: string };
+};
 
 /** The site's registration form of one event: only its packages (see docs/registration). */
 export type RegistrationForm = {
   packages: RegistrationPackage[];
+  /** Show the optional "I would also like a private lesson" checkbox. */
+  private_lesson?: boolean;
 };
 
 /**

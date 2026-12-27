@@ -222,3 +222,16 @@ export async function saveMyRegistrationSettings(userId: string, settings: Regis
     .upsert({ user_id: userId, ...settings, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
   if (error) throw error;
 }
+
+/** Super early bird places already taken in an event, per package id. */
+export async function fetchUsedPlaces(eventId: string): Promise<Record<string, number>> {
+  const { data, error } = await db()
+    .from("registration_claims")
+    .select("package_id")
+    .eq("event_id", eventId)
+    .eq("tier", "super_early");
+  if (error) throw error;
+  const counts: Record<string, number> = {};
+  for (const row of (data ?? []) as { package_id: string }[]) counts[row.package_id] = (counts[row.package_id] ?? 0) + 1;
+  return counts;
+}

@@ -15,7 +15,7 @@
  * not in COLUMNS (e.g. old event_date) simply stay empty for new sign-ups.
  */
 
-const COLUMNS = ["submitted_at", "name", "email", "phone", "package", "price"];
+const COLUMNS = ["submitted_at", "name", "email", "phone", "package", "price", "price_tier", "private_lesson"];
 
 function tabFor(book, data) {
   const props = PropertiesService.getDocumentProperties();

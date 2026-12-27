@@ -1,6 +1,7 @@
 import type { EventRow, RegistrationForm, RegistrationSettings } from "./supabase";
 import { LANGUAGES, type Language } from "@/i18n/languages";
 import { formatEventDates, localizedText } from "./events";
+import { TIER_LABELS, type PriceTier } from "./pricing";
 
 /** What a visitor types in the form. */
 export type RegistrationInput = {
@@ -9,6 +10,8 @@ export type RegistrationInput = {
   phone: string;
   /** Index in the event's package list. */
   packageIndex: number;
+  /** Ticked "I would also like a private lesson" (only offered when the event enables it). */
+  privateLesson?: boolean;
 };
 
 /**
@@ -29,6 +32,10 @@ export type RegistrationSubmission = {
   phone: string;
   package: string;
   price: string;
+  /** "Super early bird", "Early bird" or "Standard": the step the price came from. */
+  price_tier: string;
+  /** "Da" / "Nu" when the event offers private lessons, otherwise empty. */
+  private_lesson: string;
   language: Language;
   submitted_at: string;
 };
@@ -39,6 +46,8 @@ export function buildSubmission(
   input: RegistrationInput,
   language: Language,
   eventUrl: string,
+  /** The price the database confirmed for this sign-up (see claimRegistrationPrice). */
+  priced: { tier: PriceTier; price: string },
   now = new Date(),
 ): RegistrationSubmission {
   const chosen = form.packages[input.packageIndex];
@@ -54,7 +63,9 @@ export function buildSubmission(
     email: input.email.trim(),
     phone: input.phone.trim(),
     package: chosen?.name ?? "",
-    price: chosen?.price ?? "",
+    price: priced.price,
+    price_tier: TIER_LABELS[priced.tier],
+    private_lesson: form.private_lesson ? (input.privateLesson ? "Da" : "Nu") : "",
     language,
     submitted_at: now.toISOString(),
   };
@@ -124,10 +135,41 @@ export function hasRegistrationForm(event: Pick<EventRow, "registration_form">):
 
 /** Settings of a published event's creator, for the public page; null when the form cannot take sign-ups. */
 export async function fetchEventRegistrationSettings(eventId: string): Promise<RegistrationSettings | null> {
-  const { publicSupabase } = await import("@/lib/supabase");
-  if (!publicSupabase) throw new Error("Supabase is not configured");
-  const { data, error } = await publicSupabase.rpc("event_registration_settings", { event_id: eventId });
+  const supabase = await publicClient();
+  const { data, error } = await supabase.rpc("event_registration_settings", { event_id: eventId });
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as RegistrationSettings | undefined;
   return row ?? null;
+}
+
+async function publicClient() {
+  const { publicSupabase } = await import("@/lib/supabase");
+  if (!publicSupabase) throw new Error("Supabase is not configured");
+  return publicSupabase;
+}
+
+/** Used super early bird places per package id of a published event. */
+export async function fetchPriceStatus(eventId: string): Promise<Record<string, number>> {
+  const supabase = await publicClient();
+  const { data, error } = await supabase.rpc("registration_price_status", { p_event_id: eventId });
+  if (error) throw error;
+  return (data ?? {}) as Record<string, number>;
+}
+
+export type ClaimedPrice = { tier: PriceTier; price: string; claimed: boolean };
+
+/**
+ * Asks the database for the price that applies right now. When it is the one the
+ * visitor saw (expected), the sign-up is counted (claimed: true); otherwise the
+ * new price comes back unclaimed, to be confirmed by the visitor.
+ */
+export async function claimRegistrationPrice(eventId: string, packageId: string, expected: PriceTier): Promise<ClaimedPrice> {
+  const supabase = await publicClient();
+  const { data, error } = await supabase.rpc("claim_registration_price", {
+    p_event_id: eventId,
+    p_package_id: packageId,
+    p_expected_tier: expected,
+  });
+  if (error) throw new SheetError(error.message);
+  return data as ClaimedPrice;
 }

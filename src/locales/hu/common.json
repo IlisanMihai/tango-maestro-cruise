@@ -85,5 +85,9 @@
   "registration.closed": "Erre az eseményre a regisztráció lezárult.",
   "registration.unavailable": "Erre az eseményre jelenleg nem lehet online regisztrálni.",
   "registration.successSaved": "Megkaptuk a regisztrációdat. A szervező felveszi veled a kapcsolatot a részletekkel.",
-  "registration.noteContact": "Kérdés esetén írj nekünk:"
+  "registration.noteContact": "Kérdés esetén írj nekünk:",
+  "registration.placesLeft": "ezen az áron még {{places}} hely",
+  "registration.until": "{{date}}-ig",
+  "registration.priceChanged": "A(z) {{package}} ára időközben megváltozott: most {{price}} ({{tier}}). A megerősítéshez nyomd meg újra a „Regisztráció elküldése” gombot.",
+  "registration.privateLesson": "Magánórát is szeretnék"
 }
